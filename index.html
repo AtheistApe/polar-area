@@ -187,20 +187,20 @@
     <select id="presetSelect">
       <option value="">— choose a preset —</option>
       <option value="1|0|2*PI" selected>r = 1  (unit circle, A = π)</option>
-      <option value="2*cos(t)|0|PI">r = 2cos(θ)  (circle, A = π)</option>
-      <option value="1+cos(t)|0|2*PI">r = 1 + cos(θ)  (cardioid)</option>
-      <option value="sin(2*t)|0|PI/2">r = sin(2θ)  (one petal of rose)</option>
-      <option value="sin(3*t)|0|PI">r = sin(3θ)  (three-petal rose)</option>
-      <option value="2+sin(t)|0|2*PI">r = 2 + sin(θ)  (limaçon)</option>
-      <option value="t/(2*PI)|0|4*PI">r = θ/(2π)  (spiral, 2 turns)</option>
-      <option value="sqrt(abs(4*cos(2*t)))|0|PI/4">r = √|4cos(2θ)|  (lemniscate petal)</option>
+      <option value="2*cos(theta)|0|PI">r = 2cos(θ)  (circle, A = π)</option>
+      <option value="1+cos(theta)|0|2*PI">r = 1 + cos(θ)  (cardioid)</option>
+      <option value="sin(2*theta)|0|PI/2">r = sin(2θ)  (one petal of rose)</option>
+      <option value="sin(3*theta)|0|PI">r = sin(3θ)  (three-petal rose)</option>
+      <option value="2+sin(theta)|0|2*PI">r = 2 + sin(θ)  (limaçon)</option>
+      <option value="theta/(2*PI)|0|4*PI">r = θ/(2π)  (spiral, 2 turns)</option>
+      <option value="sqrt(abs(4*cos(2*theta)))|0|PI/4">r = √|4cos(2θ)|  (lemniscate petal)</option>
     </select>
   </div>
 
   <div class="input-row">
     <div class="input-group">
       <label>r(θ)</label>
-      <input type="text" id="fnExpr" value="1" placeholder="e.g. 1+cos(t), sin(2*t)">
+      <input type="text" id="fnExpr" value="1" placeholder="e.g. 1+cos(theta), sin(2*theta)">
     </div>
     <div class="input-group">
       <label>α (start)</label>
@@ -211,7 +211,7 @@
       <input type="text" id="bVal" value="2*PI">
     </div>
   </div>
-  <div class="hint">Use <strong>t</strong> for θ &nbsp;·&nbsp; Supports: sin, cos, tan, sqrt, abs, exp, log, PI, E &nbsp;·&nbsp; Use <code>^</code> or <code>**</code> for powers</div>
+  <div class="hint">Use <strong>theta</strong> or <strong>t</strong> for θ &nbsp;·&nbsp; Supports: sin, cos, tan, sqrt, abs, exp, log, PI, E &nbsp;·&nbsp; Use <code>^</code> or <code>**</code> for powers</div>
 
   <div class="error-msg" id="errorMsg"></div>
 
@@ -315,7 +315,7 @@ let cachedExact = null;
 
 function parseExpr(s) {
   try {
-    const proc = s.replace(/\^/g, '**').replace(/\bln\b/g, 'log');
+    const proc = s.replace(/\btheta\b/g, 't').replace(/\^/g, '**').replace(/\bln\b/g, 'log');
     const fn = new Function('t', `
       const {abs,acos,asin,atan,atan2,ceil,cos,exp,floor,log,log2,log10,
              max,min,pow,round,sign,sin,sqrt,tan,sinh,cosh,tanh,PI,E} = Math;
@@ -444,7 +444,9 @@ function draw() {
     const absR = Math.abs(rStar);
     if (absR > maxR) maxR = absR;
     const area = 0.5 * rStar * rStar * dt;
-    sectors.push({ t0, t1, tStar, rStar, absR, area });
+    // When r < 0, the sector is reflected through the origin (angle + π)
+    const offset = rStar < 0 ? Math.PI : 0;
+    sectors.push({ t0, t1, tStar, rStar, absR, area, offset });
     sum += area;
   }
 
@@ -512,11 +514,7 @@ function draw() {
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(ctrX, ctrY);
-    // Canvas angles go clockwise; math angles go counter-clockwise
-    // Canvas: 0 = right, positive = clockwise
-    // Math:   0 = right, positive = counter-clockwise
-    // So we negate: canvas_angle = -math_angle
-    ctx.arc(ctrX, ctrY, r, -s.t0, -s.t1, true);  // true = counter-clockwise in canvas = clockwise math... 
+    ctx.arc(ctrX, ctrY, r, -(s.t0 + s.offset), -(s.t1 + s.offset), true);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -524,13 +522,28 @@ function draw() {
 
   // --- Sector boundary radial lines ---
   ctx.strokeStyle = 'rgba(59,130,246,0.4)'; ctx.lineWidth = 0.75;
-  for (let i = 0; i <= n; i++) {
-    const t = a + i * dt;
-    let r = 0;
-    if (i < n) r = Math.max(r, sectors[i].absR);
-    if (i > 0) r = Math.max(r, sectors[i - 1].absR);
-    const end = toXY(r, t);
-    ctx.beginPath(); ctx.moveTo(ctrX, ctrY); ctx.lineTo(end.x, end.y); ctx.stroke();
+  for (let i = 0; i < n; i++) {
+    const s = sectors[i];
+    // Left boundary
+    const leftEnd = toXY(s.absR, s.t0 + s.offset);
+    ctx.beginPath(); ctx.moveTo(ctrX, ctrY); ctx.lineTo(leftEnd.x, leftEnd.y); ctx.stroke();
+    // Right boundary of last sector
+    if (i === n - 1) {
+      const rightEnd = toXY(s.absR, s.t1 + s.offset);
+      ctx.beginPath(); ctx.moveTo(ctrX, ctrY); ctx.lineTo(rightEnd.x, rightEnd.y); ctx.stroke();
+    }
+  }
+  // Also draw right boundary between adjacent sectors
+  for (let i = 0; i < n - 1; i++) {
+    const s0 = sectors[i], s1 = sectors[i + 1];
+    const r = Math.max(s0.absR, s1.absR);
+    // If both have the same offset, draw one line; if different offsets, draw both
+    const end0 = toXY(s0.absR, s0.t1 + s0.offset);
+    ctx.beginPath(); ctx.moveTo(ctrX, ctrY); ctx.lineTo(end0.x, end0.y); ctx.stroke();
+    if (s1.offset !== s0.offset) {
+      const end1 = toXY(s1.absR, s1.t0 + s1.offset);
+      ctx.beginPath(); ctx.moveTo(ctrX, ctrY); ctx.lineTo(end1.x, end1.y); ctx.stroke();
+    }
   }
 
   // --- Sector arcs (circular edge) ---
@@ -540,7 +553,7 @@ function draw() {
     const r = s.absR * scale;
     if (r < 0.3) continue;
     ctx.beginPath();
-    ctx.arc(ctrX, ctrY, r, -s.t0, -s.t1, true);
+    ctx.arc(ctrX, ctrY, r, -(s.t0 + s.offset), -(s.t1 + s.offset), true);
     ctx.stroke();
   }
 
@@ -548,7 +561,7 @@ function draw() {
   ctx.setLineDash([3, 4]); ctx.lineWidth = 1.5;
   ctx.strokeStyle = 'rgba(99,102,241,0.72)';
   for (const s of sectors) {
-    const end = toXY(s.absR, s.tStar);
+    const end = toXY(s.absR, s.tStar + s.offset);
     ctx.beginPath(); ctx.moveTo(ctrX, ctrY); ctx.lineTo(end.x, end.y); ctx.stroke();
   }
   ctx.setLineDash([]);
@@ -557,7 +570,7 @@ function draw() {
   const dotR = Math.max(2, 4.5 * Math.pow(8 / Math.max(n, 1), 0.38));
   ctx.fillStyle = '#2563eb';
   for (const s of sectors) {
-    const p = toXY(s.absR, s.tStar);
+    const p = toXY(s.absR, s.tStar + s.offset);
     ctx.beginPath(); ctx.arc(p.x, p.y, dotR, 0, 2 * Math.PI); ctx.fill();
   }
 
